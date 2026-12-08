@@ -2,6 +2,8 @@
 
 An MCP server that lets AI agents (Claude, Cursor, any MCP client) **create and manage** [Streamflow](https://streamflow.finance) vesting contracts, token locks and airdrops on Solana.
 
+![Claude Code creating a Streamflow vesting contract on devnet with streamflow-mcp](assets/demo.gif)
+
 > "Vest 1,200,000 tokens to this wallet over 12 months with a 3 month cliff."
 >
 > "Airdrop to everyone in `holders.csv`, half now and half vesting over 6 months."
