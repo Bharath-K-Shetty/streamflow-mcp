@@ -43,20 +43,22 @@ The on-chain programs are Streamflow's own audited programs. This server is a cl
 
 ## Setup
 
+Needs Node 20+ and a Solana keypair file. Start with a devnet keypair.
+
+### Claude Code
+
 ```bash
-git clone https://github.com/Bharath-K-Shetty/streamflow-mcp
-cd streamflow-mcp
-npm install && npm run build
+claude mcp add streamflow -e STREAMFLOW_KEYPAIR=/path/to/devnet-keypair.json -- npx -y streamflow-mcp
 ```
 
-### Claude Desktop / Claude Code
+### Claude Desktop, Cursor and other clients
 
 ```json
 {
   "mcpServers": {
     "streamflow": {
-      "command": "node",
-      "args": ["/absolute/path/to/streamflow-mcp/dist/index.js"],
+      "command": "npx",
+      "args": ["-y", "streamflow-mcp"],
       "env": {
         "STREAMFLOW_CLUSTER": "devnet",
         "STREAMFLOW_KEYPAIR": "/absolute/path/to/devnet-keypair.json"
@@ -66,7 +68,14 @@ npm install && npm run build
 }
 ```
 
-For Claude Code: `claude mcp add streamflow -e STREAMFLOW_KEYPAIR=/path/to/key.json -- node /path/to/streamflow-mcp/dist/index.js`
+### From source
+
+```bash
+git clone https://github.com/Bharath-K-Shetty/streamflow-mcp
+cd streamflow-mcp
+npm install && npm run build
+# then use "command": "node", "args": ["/absolute/path/to/streamflow-mcp/dist/index.js"]
+```
 
 ### Environment variables
 

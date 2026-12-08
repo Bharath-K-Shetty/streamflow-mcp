@@ -1,0 +1,52 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Bharath-K-Shetty/streamflow-mcp",
+  "description": "Let AI agents create and manage Streamflow vesting, token locks and airdrops on Solana.",
+  "repository": {
+    "url": "https://github.com/Bharath-K-Shetty/streamflow-mcp",
+    "source": "github",
+    "id": "1488561306"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "streamflow-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "STREAMFLOW_KEYPAIR",
+          "description": "Path to the Solana keypair JSON used to sign. Default: ~/.config/solana/id.json",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        },
+        {
+          "name": "STREAMFLOW_CLUSTER",
+          "description": "devnet (default) or mainnet",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false,
+          "default": "devnet"
+        },
+        {
+          "name": "STREAMFLOW_ALLOW_MAINNET",
+          "description": "Must be true to use mainnet with real funds",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        },
+        {
+          "name": "STREAMFLOW_RPC_URL",
+          "description": "Solana RPC URL. Default: the public RPC for the cluster",
+          "isRequired": false,
+          "format": "string",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
