@@ -1,0 +1,122 @@
+# streamflow-mcp
+
+An MCP server that lets AI agents (Claude, Cursor, any MCP client) **create and manage** [Streamflow](https://streamflow.finance) vesting contracts, token locks and airdrops on Solana.
+
+> "Vest 1,200,000 tokens to this wallet over 12 months with a 3 month cliff."
+>
+> "Airdrop to everyone in `holders.csv`, half now and half vesting over 6 months."
+>
+> "What can I withdraw from my vesting contracts right now?"
+
+Existing tools such as Vestream's MCP *read* vesting data. This one *acts*: it builds, previews, signs and sends Streamflow transactions with your wallet.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `get_wallet` | Wallet, cluster and SOL balance the server is using |
+| `create_vesting` | Vest tokens to one wallet: optional cliff, then steady unlocks |
+| `create_vesting_batch` | Same schedule for many wallets, inline or from a CSV |
+| `create_token_lock` | Lock tokens until a date, then unlock all at once. Can't be canceled or moved. |
+| `get_stream` | A contract's state: unlocked so far, withdrawn, available now, schedule |
+| `list_streams` | Contracts a wallet sends or receives |
+| `withdraw_stream` | Withdraw unlocked tokens |
+| `cancel_stream` | Cancel a contract: unlocked tokens go to the recipient, the rest back to the sender |
+| `transfer_stream` | Move a contract to a new recipient |
+| `create_airdrop` | Airdrop to thousands of wallets, with an optional part that vests over time |
+| `get_airdrop` | Airdrop totals, claims and timing |
+| `claim_airdrop` | Claim your share |
+| `clawback_airdrop` | Return unclaimed tokens to the creator after the clawback date |
+
+Amounts are in whole tokens (`"2.5"`), durations in plain English (`"12 months"`, `"90 days"`), and times are `"now"`, an ISO date, or unix seconds.
+
+## Safety
+
+This server signs transactions that move tokens, so:
+
+- **Devnet by default.** Mainnet needs both `STREAMFLOW_CLUSTER=mainnet` and `STREAMFLOW_ALLOW_MAINNET=true`.
+- **Every write previews first.** Without `confirm: true`, a tool only returns what it *would* do. Nothing is signed.
+- **Your key stays local.** The keypair is read from a file on your machine and is never sent to the AI or any API.
+- **No API key needed.** Airdrop Merkle trees and proofs are built locally, and every proof is checked against the root before anything is sent.
+
+The on-chain programs are Streamflow's own audited programs. This server is a client for them and is **not affiliated with Streamflow**. On mainnet, Streamflow's normal protocol fees apply.
+
+## Setup
+
+```bash
+git clone https://github.com/Bharath-K-Shetty/streamflow-mcp
+cd streamflow-mcp
+npm install && npm run build
+```
+
+### Claude Desktop / Claude Code
+
+```json
+{
+  "mcpServers": {
+    "streamflow": {
+      "command": "node",
+      "args": ["/absolute/path/to/streamflow-mcp/dist/index.js"],
+      "env": {
+        "STREAMFLOW_CLUSTER": "devnet",
+        "STREAMFLOW_KEYPAIR": "/absolute/path/to/devnet-keypair.json"
+      }
+    }
+  }
+}
+```
+
+For Claude Code: `claude mcp add streamflow -e STREAMFLOW_KEYPAIR=/path/to/key.json -- node /path/to/streamflow-mcp/dist/index.js`
+
+### Environment variables
+
+| Variable | Default | |
+|---|---|---|
+| `STREAMFLOW_CLUSTER` | `devnet` | `devnet` or `mainnet` |
+| `STREAMFLOW_ALLOW_MAINNET` | unset | Must be `true` to use mainnet |
+| `STREAMFLOW_KEYPAIR` | `~/.config/solana/id.json` | Solana keypair JSON used to sign |
+| `STREAMFLOW_RPC_URL` | public RPC | Use a dedicated RPC (Helius, Triton, etc.) for anything serious |
+| `STREAMFLOW_DATA_DIR` | `~/.streamflow-mcp` | Where airdrop proofs are saved |
+
+## How schedules map to Streamflow
+
+Streamflow streams start at the cliff, release `cliffAmount` there, then release `amountPerPeriod` every `period` seconds. `create_vesting` converts a plain schedule into that shape:
+
+- **12 months, 3 month cliff, 1,200,000 tokens:** 300,000 unlock at month 3, then the rest daily until month 12.
+- The per-period amount is rounded up, so the schedule never finishes later than asked.
+- `"now"` means about a minute from now, because Streamflow rejects start times already in the past when the transaction lands.
+
+## Airdrops
+
+`create_airdrop` builds the Merkle tree for Streamflow's `merkle_distributor` program locally:
+
+```
+leaf = sha256(0x00 || sha256(claimant || u64le(amount_unlocked) || u64le(amount_locked)))
+node = sha256(0x01 || min(a, b) || max(a, b))
+```
+
+The proofs are saved to `~/.streamflow-mcp/airdrops/<airdrop_id>.json` **before** the transaction is sent, so they can't be lost. Share each recipient's row with them so they can claim, or build a claim page on top of the file.
+
+CSV format: `wallet,amount[,locked_amount]` in whole tokens, header optional.
+
+## Testing
+
+```bash
+npm test          # unit tests: amounts, durations, schedules, Merkle proofs, config guards
+npm run e2e       # full run on devnet through the real MCP server
+```
+
+`npm run e2e` starts the server twice over stdio, once as a sender and once as a recipient, and runs every tool on devnet. It covers vesting create, preview, list, withdraw and transfer; batch create and cancel; a token lock and a refused cancel; and an airdrop with two real on-chain claims using locally built proofs. It needs `.devnet/sender.json`, `.devnet/recipient.json` (funded with devnet SOL) and `.devnet/mint.txt` (a mint the sender holds).
+
+## Not yet supported
+
+- Staking pools (`@streamflow/staking`)
+- Price-based (aligned) vesting and airdrops
+- Top-up and rate updates
+- Airdrops with KYC
+
+PRs welcome.
+
+## License
+
+MIT
