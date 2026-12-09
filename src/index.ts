@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Must stay first: patches fetch before @solana/web3.js captures it.
 import "./net.js";
+import { describeLimits } from "./limits.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createChain } from "./chain.js";
@@ -12,7 +13,7 @@ import { registerStreamTools } from "./tools/streams.js";
 const config = loadConfig();
 const chain = createChain(config);
 
-const server = new McpServer({ name: "streamflow-mcp", version: "0.1.0" });
+const server = new McpServer({ name: "streamflow-mcp", version: "0.1.1" });
 
 server.registerTool(
   "get_wallet",
@@ -31,6 +32,7 @@ server.registerTool(
       rpc: config.rpcUrl,
       sol_balance: lamports / 1e9,
       writes_need_confirm: true,
+      limits: describeLimits(config.limits),
     });
   }),
 );

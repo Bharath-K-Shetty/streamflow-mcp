@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Keypair, clusterApiUrl } from "@solana/web3.js";
 import { ICluster } from "@streamflow/common";
+import { type Limits, parseLimits } from "./limits.js";
 
 export type ClusterName = "devnet" | "mainnet";
 
@@ -12,6 +13,7 @@ export interface Config {
   rpcUrl: string;
   keypairPath: string;
   dataDir: string;
+  limits: Limits;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -30,6 +32,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rpcUrl: env.STREAMFLOW_RPC_URL ?? clusterApiUrl(cluster === "mainnet" ? "mainnet-beta" : "devnet"),
     keypairPath: expandHome(env.STREAMFLOW_KEYPAIR ?? join("~", ".config", "solana", "id.json")),
     dataDir: expandHome(env.STREAMFLOW_DATA_DIR ?? join("~", ".streamflow-mcp")),
+    limits: parseLimits(env),
   };
 }
 

@@ -2,7 +2,7 @@ import { Connection, PublicKey } from "@solana/web3.js";
 import { getMint, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { SolanaStreamClient } from "@streamflow/stream";
 import { SolanaDistributorClient } from "@streamflow/distributor/solana";
-import type { Config } from "./config.js";
+import { type Config, loadSigner } from "./config.js";
 
 export interface Chain {
   config: Config;
@@ -46,4 +46,13 @@ export async function mintDecimals(connection: Connection, mint: string): Promis
   const decimals = (await getMint(connection, key, "confirmed", programId)).decimals;
   decimalsCache.set(mint, decimals);
   return decimals;
+}
+
+/** The signing wallet's address, or undefined if no keypair is configured yet (previews still work without one). */
+export function selfAddress(chain: Chain): string | undefined {
+  try {
+    return loadSigner(chain.config).publicKey.toBase58();
+  } catch {
+    return undefined;
+  }
 }

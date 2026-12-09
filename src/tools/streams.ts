@@ -3,9 +3,10 @@ import BN from "bn.js";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamDirection, StreamType, type Stream } from "@streamflow/stream";
-import { type Chain, mintDecimals, parseAddress } from "../chain.js";
+import { type Chain, mintDecimals, parseAddress, selfAddress } from "../chain.js";
 import { explorerAddress, explorerTx, loadSigner } from "../config.js";
 import { buildSchedule, type StreamflowSchedule } from "../schedule.js";
+import { enforceLimits } from "../limits.js";
 import { fromRaw, isoTime, parseDuration, parseTime, resolveStart, toRaw } from "../units.js";
 import { confirmField, json, preview, safe } from "./common.js";
 
@@ -110,6 +111,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
       const decimals = await mintDecimals(chain.connection, args.mint);
       const total = toRaw(args.amount, decimals);
       const schedule = scheduleFrom(args, total, args.cliff_amount ? toRaw(args.cliff_amount, decimals) : undefined);
+      enforceLimits(chain.config.limits, { action: "create_vesting", mint: args.mint, recipients: [args.recipient], totalRaw: total, decimals, self: selfAddress(chain) });
       const summary = {
         action: "create_vesting",
         cluster: chain.config.cluster,
@@ -176,6 +178,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         return { ...r, total, schedule: scheduleFrom(args, total) };
       });
       const grand = rows.reduce((sum, r) => sum.add(r.total), new BN(0));
+      enforceLimits(chain.config.limits, { action: "create_vesting_batch", mint: args.mint, recipients: rows.map((r) => r.recipient), totalRaw: grand, decimals, self: selfAddress(chain) });
       const summary = {
         action: "create_vesting_batch",
         cluster: chain.config.cluster,
@@ -249,6 +252,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
       if (unlockTs <= Math.floor(Date.now() / 1000)) throw new Error("unlock_at must be in the future.");
       const recipient = args.recipient ?? loadSigner(chain.config).publicKey.toBase58();
       parseAddress(recipient, "Recipient");
+      enforceLimits(chain.config.limits, { action: "create_token_lock", mint: args.mint, recipients: [recipient], totalRaw: total, decimals, self: selfAddress(chain) });
       const summary = {
         action: "create_token_lock",
         cluster: chain.config.cluster,
@@ -346,6 +350,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
       const amount = args.amount ? toRaw(args.amount, decimals) : available;
       if (amount.isZero()) throw new Error("Nothing is available to withdraw yet.");
       if (amount.gt(available)) throw new Error(`Only ${fromRaw(available, decimals)} is available to withdraw right now.`);
+      enforceLimits(chain.config.limits, { action: "withdraw_stream" });
       const summary = { action: "withdraw_stream", cluster: chain.config.cluster, id: args.id, amount: fromRaw(amount, decimals), to: stream.recipient };
       if (!args.confirm) return preview(summary);
       const invoker = loadSigner(chain.config);
@@ -368,6 +373,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
       const unlocked = stream.unlocked(Math.floor(Date.now() / 1000));
       const toRecipient = BN.max(unlocked.sub(stream.withdrawnAmount), new BN(0));
       const toSender = BN.max(stream.depositedAmount.sub(unlocked), new BN(0));
+      enforceLimits(chain.config.limits, { action: "cancel_stream" });
       const summary = {
         action: "cancel_stream",
         cluster: chain.config.cluster,
@@ -397,6 +403,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
     },
     safe(async (args) => {
       parseAddress(args.new_recipient, "New recipient");
+      enforceLimits(chain.config.limits, { action: "transfer_stream", recipients: [args.new_recipient], self: selfAddress(chain) });
       const stream = await chain.streams.getOne({ id: args.id });
       const summary = {
         action: "transfer_stream",

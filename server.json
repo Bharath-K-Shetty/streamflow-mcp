@@ -7,12 +7,12 @@
     "source": "github",
     "id": "1488561306"
   },
-  "version": "0.1.0",
+  "version": "0.1.1",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "streamflow-mcp",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "transport": {
         "type": "stdio"
       },
@@ -45,6 +45,30 @@
           "isRequired": false,
           "format": "string",
           "isSecret": false
+        },
+        {
+          "name": "STREAMFLOW_MAX_AMOUNT",
+          "description": "Max tokens a single tool call may move. Enforced server-side; confirm: true does not bypass it.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "STREAMFLOW_ALLOWED_RECIPIENTS",
+          "description": "Comma-separated wallet allowlist for streams, locks, airdrops and transfers.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "STREAMFLOW_ALLOWED_MINTS",
+          "description": "Comma-separated token mint allowlist.",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "STREAMFLOW_READ_ONLY",
+          "description": "Set to true to block every write.",
+          "isRequired": false,
+          "format": "boolean"
         }
       ]
     }

@@ -41,6 +41,19 @@ This server signs transactions that move tokens, so:
 - **Your key stays local.** The keypair is read from a file on your machine and is never sent to the AI or any API.
 - **No API key needed.** Airdrop Merkle trees and proofs are built locally, and every proof is checked against the root before anything is sent.
 
+### Spending limits
+
+The preview step guards against mistakes, but `confirm` is a tool argument, so an agent that has been prompt-injected could pass it itself. For hard limits, set them in the server's environment. The agent cannot see past or change these, and `confirm: true` does not bypass them:
+
+| Variable | Effect |
+|---|---|
+| `STREAMFLOW_MAX_AMOUNT` | Max tokens one tool call can move, e.g. `10000`. Batch vesting and airdrops count their full total. |
+| `STREAMFLOW_ALLOWED_RECIPIENTS` | Comma-separated wallets that streams, locks, airdrops and transfers may go to. Your own wallet is always allowed. |
+| `STREAMFLOW_ALLOWED_MINTS` | Comma-separated token mints that may be used. |
+| `STREAMFLOW_READ_ONLY` | `true` blocks every write. Useful for a reporting-only agent. |
+
+Limits are checked before the preview, so a blocked call never reaches signing. `get_wallet` shows the active limits. For mainnet, setting at least `STREAMFLOW_MAX_AMOUNT` and `STREAMFLOW_ALLOWED_MINTS` is recommended, and keep your MCP client's per-tool approval prompt on.
+
 The on-chain programs are Streamflow's own audited programs. This server is a client for them and is **not affiliated with Streamflow**. On mainnet, Streamflow's normal protocol fees apply.
 
 ## Setup
@@ -88,6 +101,10 @@ npm install && npm run build
 | `STREAMFLOW_KEYPAIR` | `~/.config/solana/id.json` | Solana keypair JSON used to sign |
 | `STREAMFLOW_RPC_URL` | public RPC | Use a dedicated RPC (Helius, Triton, etc.) for anything serious |
 | `STREAMFLOW_DATA_DIR` | `~/.streamflow-mcp` | Where airdrop proofs are saved |
+| `STREAMFLOW_MAX_AMOUNT` | unset | Max tokens per tool call (see [Spending limits](#spending-limits)) |
+| `STREAMFLOW_ALLOWED_RECIPIENTS` | unset | Wallet allowlist |
+| `STREAMFLOW_ALLOWED_MINTS` | unset | Token mint allowlist |
+| `STREAMFLOW_READ_ONLY` | unset | `true` disables all writes |
 
 ## How schedules map to Streamflow
 
@@ -113,8 +130,9 @@ CSV format: `wallet,amount[,locked_amount]` in whole tokens, header optional.
 ## Testing
 
 ```bash
-npm test          # unit tests: amounts, durations, schedules, Merkle proofs, config guards
-npm run e2e       # full run on devnet through the real MCP server
+npm test              # unit tests: amounts, durations, schedules, Merkle proofs, config guards, limits
+npm run e2e           # full run on devnet through the real MCP server
+npm run e2e:limits    # devnet check that limits block calls even with confirm: true
 ```
 
 `npm run e2e` starts the server twice over stdio, once as a sender and once as a recipient, and runs every tool on devnet. It covers vesting create, preview, list, withdraw and transfer; batch create and cancel; a token lock and a refused cancel; and an airdrop with two real on-chain claims using locally built proofs. It needs `.devnet/sender.json`, `.devnet/recipient.json` (funded with devnet SOL) and `.devnet/mint.txt` (a mint the sender holds).

@@ -4,7 +4,8 @@ import BN from "bn.js";
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getClaimantStatusPda, getDistributorPda } from "@streamflow/distributor/solana";
-import { type Chain, mintDecimals, parseAddress } from "../chain.js";
+import { type Chain, mintDecimals, parseAddress, selfAddress } from "../chain.js";
+import { enforceLimits } from "../limits.js";
 import { explorerAddress, explorerTx, loadSigner } from "../config.js";
 import { buildTree, leafHash, verifyProof, type AirdropEntry } from "../merkle.js";
 import { fromRaw, isoTime, parseDuration, resolveStart, toRaw } from "../units.js";
@@ -102,6 +103,14 @@ export function registerAirdropTools(server: McpServer, chain: Chain): void {
         if (!verifyProof(proof, tree.root, tree.leaves[i])) throw new Error(`Internal error: proof for ${rows[i].wallet} does not verify.`);
       });
       const maxTotalClaim = entries.reduce((s, e) => s.add(e.amountUnlocked).add(e.amountLocked), new BN(0));
+      enforceLimits(chain.config.limits, {
+        action: "create_airdrop",
+        mint: args.mint,
+        recipients: entries.map((e) => e.claimant.toBase58()),
+        totalRaw: maxTotalClaim,
+        decimals,
+        self: selfAddress(chain),
+      });
 
       const summary = {
         action: "create_airdrop",
@@ -223,6 +232,7 @@ export function registerAirdropTools(server: McpServer, chain: Chain): void {
 
       const claimStatus = getClaimantStatusPda(chain.distributor.getDistributorProgramId(), parseAddress(args.id, "Airdrop id"), wallet);
       const existing = await chain.distributor.getClaim(claimStatus);
+      enforceLimits(chain.config.limits, { action: "claim_airdrop" });
       const summary = {
         action: "claim_airdrop",
         cluster: chain.config.cluster,
@@ -260,6 +270,7 @@ export function registerAirdropTools(server: McpServer, chain: Chain): void {
       if (!d) throw new Error(`No airdrop found at ${args.id} on ${chain.config.cluster}.`);
       const decimals = await mintDecimals(chain.connection, d.mint.toBase58());
       const clawbackTs = d.clawbackStartTs.toNumber();
+      enforceLimits(chain.config.limits, { action: "clawback_airdrop" });
       const summary = {
         action: "clawback_airdrop",
         cluster: chain.config.cluster,
