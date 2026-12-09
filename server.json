@@ -7,12 +7,12 @@
     "source": "github",
     "id": "1488561306"
   },
-  "version": "0.1.1",
+  "version": "0.1.2",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "streamflow-mcp",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "transport": {
         "type": "stdio"
       },
@@ -69,6 +69,12 @@
           "description": "Set to true to block every write.",
           "isRequired": false,
           "format": "boolean"
+        },
+        {
+          "name": "STREAMFLOW_MAX_DAILY",
+          "description": "Max tokens of each mint sent in a rolling 24 hours, across all calls.",
+          "isRequired": false,
+          "format": "string"
         }
       ]
     }

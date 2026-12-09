@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { getClaimantStatusPda, getDistributorPda } from "@streamflow/distributor/solana";
 import { type Chain, mintDecimals, parseAddress, selfAddress } from "../chain.js";
-import { enforceLimits } from "../limits.js";
+import { enforceLimits, withSpend } from "../limits.js";
 import { explorerAddress, explorerTx, loadSigner } from "../config.js";
 import { buildTree, leafHash, verifyProof, type AirdropEntry } from "../merkle.js";
 import { fromRaw, isoTime, parseDuration, resolveStart, toRaw } from "../units.js";
@@ -124,52 +124,54 @@ export function registerAirdropTools(server: McpServer, chain: Chain): void {
         merkle_root: tree.root.toString("hex"),
       };
       if (!args.confirm) return preview(summary);
+      return withSpend(chain.config.limits, { action: "create_airdrop", mint: args.mint, recipients: entries.map((e) => e.claimant.toBase58()), totalRaw: maxTotalClaim, decimals, self: selfAddress(chain) }, async () => {
 
-      const invoker = loadSigner(chain.config);
-      // The distributor address is derived from mint + version, so a fresh version gives a fresh airdrop.
-      const version = Date.now();
-      const distributor = getDistributorPda(chain.distributor.getDistributorProgramId(), parseAddress(args.mint, "Mint"), version).toBase58();
+        const invoker = loadSigner(chain.config);
+        // The distributor address is derived from mint + version, so a fresh version gives a fresh airdrop.
+        const version = Date.now();
+        const distributor = getDistributorPda(chain.distributor.getDistributorProgramId(), parseAddress(args.mint, "Mint"), version).toBase58();
 
-      // Save proofs before sending, so they are never lost if the process dies mid-flight.
-      const record: AirdropRecord = {
-        cluster: chain.config.cluster,
-        distributor,
-        mint: args.mint,
-        decimals,
-        root: tree.root.toString("hex"),
-        created_at: new Date().toISOString(),
-        recipients: entries.map((e, i) => ({
-          wallet: e.claimant.toBase58(),
-          amount_unlocked: e.amountUnlocked.toString(),
-          amount_locked: e.amountLocked.toString(),
-          proof: tree.proofs[i].map((p) => p.toString("hex")),
-        })),
-      };
-      const proofsFile = saveRecord(chain.config.dataDir, record);
-
-      const result = await chain.distributor.create(
-        {
+        // Save proofs before sending, so they are never lost if the process dies mid-flight.
+        const record: AirdropRecord = {
+          cluster: chain.config.cluster,
+          distributor,
           mint: args.mint,
-          version,
-          root: Array.from(tree.root),
-          maxTotalClaim,
-          maxNumNodes: entries.length,
-          unlockPeriod,
-          startVestingTs: startTs,
-          endVestingTs: endTs,
-          clawbackStartTs: clawbackTs,
-          claimsClosableByAdmin: false,
-        },
-        { invoker },
-      );
-      return json({
-        status: "created",
-        ...summary,
-        airdrop_id: result.metadataId,
-        proofs_file: proofsFile,
-        share_with_recipients: "Recipients need their row from proofs_file (wallet, amounts, proof) to claim.",
-        transaction: explorerTx(chain.config, result.txId),
-        explorer: explorerAddress(chain.config, result.metadataId),
+          decimals,
+          root: tree.root.toString("hex"),
+          created_at: new Date().toISOString(),
+          recipients: entries.map((e, i) => ({
+            wallet: e.claimant.toBase58(),
+            amount_unlocked: e.amountUnlocked.toString(),
+            amount_locked: e.amountLocked.toString(),
+            proof: tree.proofs[i].map((p) => p.toString("hex")),
+          })),
+        };
+        const proofsFile = saveRecord(chain.config.dataDir, record);
+
+        const result = await chain.distributor.create(
+          {
+            mint: args.mint,
+            version,
+            root: Array.from(tree.root),
+            maxTotalClaim,
+            maxNumNodes: entries.length,
+            unlockPeriod,
+            startVestingTs: startTs,
+            endVestingTs: endTs,
+            clawbackStartTs: clawbackTs,
+            claimsClosableByAdmin: false,
+          },
+          { invoker },
+        );
+        return json({
+          status: "created",
+          ...summary,
+          airdrop_id: result.metadataId,
+          proofs_file: proofsFile,
+          share_with_recipients: "Recipients need their row from proofs_file (wallet, amounts, proof) to claim.",
+          transaction: explorerTx(chain.config, result.txId),
+          explorer: explorerAddress(chain.config, result.metadataId),
+        });
       });
     }),
   );

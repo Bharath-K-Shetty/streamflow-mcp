@@ -52,3 +52,49 @@ test("limits: bad env values fail at startup, not silently", () => {
   assert.throws(() => parseLimits({ STREAMFLOW_ALLOWED_RECIPIENTS: "notanaddress" }), /invalid Solana address/);
   assert.throws(() => loadConfig({ STREAMFLOW_MAX_AMOUNT: "-5" }), /plain number/);
 });
+
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { withSpend } from "../src/limits.js";
+
+function dailyLimits(max: string) {
+  const ledger = join(mkdtempSync(join(tmpdir(), "sfmcp-")), "spend-ledger.json");
+  return { limits: parseLimits({ STREAMFLOW_MAX_DAILY: max }, ledger), ledger };
+}
+const spend = (n: string) => ({ action: "create_vesting", mint: MINT, totalRaw: new BN(n), decimals: 0 });
+
+test("daily cap: many small calls cannot add up past it", async () => {
+  const { limits } = dailyLimits("100");
+  for (let i = 0; i < 4; i++) await withSpend(limits, spend("25"), async () => "ok");
+  await assert.rejects(withSpend(limits, spend("1"), async () => "ok"), /already sent in the last 24 hours.*leaves 0/);
+  // A different mint has its own budget.
+  await withSpend(limits, { ...spend("50"), mint: OTHER_MINT }, async () => "ok");
+});
+
+test("daily cap: parallel calls cannot both slip under it", async () => {
+  const { limits } = dailyLimits("100");
+  const results = await Promise.allSettled([
+    withSpend(limits, spend("60"), () => new Promise((r) => setTimeout(() => r("a"), 20))),
+    withSpend(limits, spend("60"), () => new Promise((r) => setTimeout(() => r("b"), 20))),
+  ]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+});
+
+test("daily cap: failed simulation is refunded, unknown failures still count", async () => {
+  const { limits } = dailyLimits("100");
+  await assert.rejects(withSpend(limits, spend("80"), async () => { throw new Error("Simulation failed: custom program error"); }));
+  await withSpend(limits, spend("80"), async () => "ok");
+  const { limits: l2 } = dailyLimits("100");
+  await assert.rejects(withSpend(l2, spend("80"), async () => { throw new Error("block height exceeded"); }));
+  await assert.rejects(withSpend(l2, spend("80"), async () => "ok"), /Blocked/);
+});
+
+test("daily cap: entries older than 24 hours no longer count, a corrupt ledger blocks", async () => {
+  const { limits, ledger } = dailyLimits("100");
+  writeFileSync(ledger, JSON.stringify([{ id: "x", ts: Date.now() - 25 * 3600 * 1000, mint: MINT, raw: "100", action: "old" }]));
+  await withSpend(limits, spend("100"), async () => "ok");
+  assert.equal(JSON.parse(readFileSync(ledger, "utf8")).length, 1);
+  writeFileSync(ledger, "{not json");
+  await assert.rejects(withSpend(limits, spend("1"), async () => "ok"), /refusing to send/);
+});

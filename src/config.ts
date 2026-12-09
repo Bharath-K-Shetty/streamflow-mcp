@@ -26,13 +26,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     );
   }
 
+  const dataDir = expandHome(env.STREAMFLOW_DATA_DIR ?? join("~", ".streamflow-mcp"));
   return {
     cluster,
     sdkCluster: cluster === "mainnet" ? ICluster.Mainnet : ICluster.Devnet,
     rpcUrl: env.STREAMFLOW_RPC_URL ?? clusterApiUrl(cluster === "mainnet" ? "mainnet-beta" : "devnet"),
     keypairPath: expandHome(env.STREAMFLOW_KEYPAIR ?? join("~", ".config", "solana", "id.json")),
-    dataDir: expandHome(env.STREAMFLOW_DATA_DIR ?? join("~", ".streamflow-mcp")),
-    limits: parseLimits(env),
+    dataDir,
+    limits: parseLimits(env, join(dataDir, "spend-ledger.json")),
   };
 }
 

@@ -2,7 +2,8 @@
  * Devnet check that operator limits hold even when the agent passes confirm: true.
  * Uses the same .devnet wallets as devnet-e2e.ts.
  */
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
@@ -21,8 +22,9 @@ await client.connect(
     env: {
       ...(process.env as Record<string, string>),
       STREAMFLOW_KEYPAIR: resolve(root, ".devnet/sender.json"),
-      STREAMFLOW_DATA_DIR: resolve(root, ".devnet/data"),
+      STREAMFLOW_DATA_DIR: mkdtempSync(resolve(tmpdir(), "sfmcp-limits-")),
       STREAMFLOW_MAX_AMOUNT: "1000",
+      STREAMFLOW_MAX_DAILY: "1200",
       STREAMFLOW_ALLOWED_RECIPIENTS: recipient,
       STREAMFLOW_ALLOWED_MINTS: mint,
     },
@@ -64,6 +66,12 @@ check("within limits still previews", !r.error && r.text.includes('"status": "pr
 
 r = await call("create_vesting", { ...vest, recipient, amount: "500", confirm: true });
 check("within limits still sends on devnet", !r.error && r.text.includes("explorer.solana.com"), r.text);
+
+r = await call("create_vesting", { ...vest, recipient, amount: "500", confirm: true });
+check("second send still fits the daily cap (1000 of 1200)", !r.error && r.text.includes("explorer.solana.com"), r.text);
+
+r = await call("create_vesting", { ...vest, recipient, amount: "500", confirm: true });
+check("third small send is blocked by the daily cap", r.error && r.text.includes("STREAMFLOW_MAX_DAILY=1200 leaves 200"), r.text);
 
 await client.close();
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");

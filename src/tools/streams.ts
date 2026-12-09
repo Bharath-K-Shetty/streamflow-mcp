@@ -6,7 +6,7 @@ import { StreamDirection, StreamType, type Stream } from "@streamflow/stream";
 import { type Chain, mintDecimals, parseAddress, selfAddress } from "../chain.js";
 import { explorerAddress, explorerTx, loadSigner } from "../config.js";
 import { buildSchedule, type StreamflowSchedule } from "../schedule.js";
-import { enforceLimits } from "../limits.js";
+import { enforceLimits, withSpend } from "../limits.js";
 import { fromRaw, isoTime, parseDuration, parseTime, resolveStart, toRaw } from "../units.js";
 import { confirmField, json, preview, safe } from "./common.js";
 
@@ -123,30 +123,32 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         transferable_by_recipient: args.transferable_by_recipient,
       };
       if (!args.confirm) return preview(summary);
+      return withSpend(chain.config.limits, { action: "create_vesting", mint: args.mint, recipients: [args.recipient], totalRaw: total, decimals, self: selfAddress(chain) }, async () => {
 
-      const sender = loadSigner(chain.config);
-      const result = await chain.streams.create(
-        {
-          recipient: args.recipient,
-          tokenId: args.mint,
-          amount: total,
-          name: checkName(args.name),
-          ...schedule,
-          canTopup: false,
-          cancelableBySender: args.cancelable_by_sender,
-          cancelableByRecipient: false,
-          transferableBySender: false,
-          transferableByRecipient: args.transferable_by_recipient,
-          automaticWithdrawal: false,
-          withdrawalFrequency: 0,
-        },
-        { sender },
-      );
-      return json({
-        status: "created",
-        ...summary,
-        stream_id: result.metadataId,
-        transaction: explorerTx(chain.config, result.txId),
+        const sender = loadSigner(chain.config);
+        const result = await chain.streams.create(
+          {
+            recipient: args.recipient,
+            tokenId: args.mint,
+            amount: total,
+            name: checkName(args.name),
+            ...schedule,
+            canTopup: false,
+            cancelableBySender: args.cancelable_by_sender,
+            cancelableByRecipient: false,
+            transferableBySender: false,
+            transferableByRecipient: args.transferable_by_recipient,
+            automaticWithdrawal: false,
+            withdrawalFrequency: 0,
+          },
+          { sender },
+        );
+        return json({
+          status: "created",
+          ...summary,
+          stream_id: result.metadataId,
+          transaction: explorerTx(chain.config, result.txId),
+        });
       });
     }),
   );
@@ -189,43 +191,45 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         cancelable_by_sender: args.cancelable_by_sender,
       };
       if (!args.confirm) return preview(summary);
+      return withSpend(chain.config.limits, { action: "create_vesting_batch", mint: args.mint, recipients: rows.map((r) => r.recipient), totalRaw: grand, decimals, self: selfAddress(chain) }, async () => {
 
-      const first = rows[0].schedule;
-      const sender = loadSigner(chain.config);
-      const result = await chain.streams.createMultiple(
-        {
-          recipients: rows.map((r) => ({
-            recipient: r.recipient,
-            amount: r.total,
-            name: checkName(r.name ?? args.name),
-            cliffAmount: r.schedule.cliffAmount,
-            amountPerPeriod: r.schedule.amountPerPeriod,
-          })),
-          tokenId: args.mint,
-          start: first.start,
-          cliff: first.cliff,
-          period: first.period,
-          canTopup: false,
-          cancelableBySender: args.cancelable_by_sender,
-          cancelableByRecipient: false,
-          transferableBySender: false,
-          transferableByRecipient: args.transferable_by_recipient,
-          automaticWithdrawal: false,
-          withdrawalFrequency: 0,
-        },
-        { sender },
-      );
-      const failedRecipients = new Set(result.errors.map((e) => e.recipient));
-      const created = result.metadatas
-        .map((id) => ({ stream_id: id, recipient: result.metadataToRecipient[id]?.recipient }))
-        .filter((c) => !failedRecipients.has(c.recipient));
-      return json({
-        status: result.errors.length === 0 ? "created" : created.length === 0 ? "failed" : "partially_created",
-        ...summary,
-        created,
-        failed: result.errors.map((e) => ({ recipient: e.recipient, error: String(e.error) })),
-        retry_hint: result.errors.length ? "Run create_vesting_batch again with only the failed recipients." : undefined,
-        transactions: result.txs.map((tx) => explorerTx(chain.config, tx)),
+        const first = rows[0].schedule;
+        const sender = loadSigner(chain.config);
+        const result = await chain.streams.createMultiple(
+          {
+            recipients: rows.map((r) => ({
+              recipient: r.recipient,
+              amount: r.total,
+              name: checkName(r.name ?? args.name),
+              cliffAmount: r.schedule.cliffAmount,
+              amountPerPeriod: r.schedule.amountPerPeriod,
+            })),
+            tokenId: args.mint,
+            start: first.start,
+            cliff: first.cliff,
+            period: first.period,
+            canTopup: false,
+            cancelableBySender: args.cancelable_by_sender,
+            cancelableByRecipient: false,
+            transferableBySender: false,
+            transferableByRecipient: args.transferable_by_recipient,
+            automaticWithdrawal: false,
+            withdrawalFrequency: 0,
+          },
+          { sender },
+        );
+        const failedRecipients = new Set(result.errors.map((e) => e.recipient));
+        const created = result.metadatas
+          .map((id) => ({ stream_id: id, recipient: result.metadataToRecipient[id]?.recipient }))
+          .filter((c) => !failedRecipients.has(c.recipient));
+        return json({
+          status: result.errors.length === 0 ? "created" : created.length === 0 ? "failed" : "partially_created",
+          ...summary,
+          created,
+          failed: result.errors.map((e) => ({ recipient: e.recipient, error: String(e.error) })),
+          retry_hint: result.errors.length ? "Run create_vesting_batch again with only the failed recipients." : undefined,
+          transactions: result.txs.map((tx) => explorerTx(chain.config, tx)),
+        });
       });
     }),
   );
@@ -263,30 +267,32 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         note: "A lock cannot be canceled or transferred by anyone once created.",
       };
       if (!args.confirm) return preview(summary);
+      return withSpend(chain.config.limits, { action: "create_token_lock", mint: args.mint, recipients: [recipient], totalRaw: total, decimals, self: selfAddress(chain) }, async () => {
 
-      const sender = loadSigner(chain.config);
-      const result = await chain.streams.create(
-        {
-          recipient,
-          tokenId: args.mint,
-          amount: total,
-          name: checkName(args.name),
-          start: unlockTs,
-          cliff: unlockTs,
-          cliffAmount: total.subn(1),
-          amountPerPeriod: new BN(1),
-          period: 1,
-          canTopup: false,
-          cancelableBySender: false,
-          cancelableByRecipient: false,
-          transferableBySender: false,
-          transferableByRecipient: false,
-          automaticWithdrawal: false,
-          withdrawalFrequency: 0,
-        },
-        { sender },
-      );
-      return json({ status: "created", ...summary, stream_id: result.metadataId, transaction: explorerTx(chain.config, result.txId) });
+        const sender = loadSigner(chain.config);
+        const result = await chain.streams.create(
+          {
+            recipient,
+            tokenId: args.mint,
+            amount: total,
+            name: checkName(args.name),
+            start: unlockTs,
+            cliff: unlockTs,
+            cliffAmount: total.subn(1),
+            amountPerPeriod: new BN(1),
+            period: 1,
+            canTopup: false,
+            cancelableBySender: false,
+            cancelableByRecipient: false,
+            transferableBySender: false,
+            transferableByRecipient: false,
+            automaticWithdrawal: false,
+            withdrawalFrequency: 0,
+          },
+          { sender },
+        );
+        return json({ status: "created", ...summary, stream_id: result.metadataId, transaction: explorerTx(chain.config, result.txId) });
+      });
     }),
   );
 

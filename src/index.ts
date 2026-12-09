@@ -13,7 +13,7 @@ import { registerStreamTools } from "./tools/streams.js";
 const config = loadConfig();
 const chain = createChain(config);
 
-const server = new McpServer({ name: "streamflow-mcp", version: "0.1.1" });
+const server = new McpServer({ name: "streamflow-mcp", version: "0.1.2" });
 
 server.registerTool(
   "get_wallet",

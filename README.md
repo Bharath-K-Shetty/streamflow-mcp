@@ -48,11 +48,16 @@ The preview step guards against mistakes, but `confirm` is a tool argument, so a
 | Variable | Effect |
 |---|---|
 | `STREAMFLOW_MAX_AMOUNT` | Max tokens one tool call can move, e.g. `10000`. Batch vesting and airdrops count their full total. |
+| `STREAMFLOW_MAX_DAILY` | Max tokens of each mint sent in any rolling 24 hours, across all calls. Stops a hijacked agent from splitting a large send into many small ones. |
 | `STREAMFLOW_ALLOWED_RECIPIENTS` | Comma-separated wallets that streams, locks, airdrops and transfers may go to. Your own wallet is always allowed. |
 | `STREAMFLOW_ALLOWED_MINTS` | Comma-separated token mints that may be used. |
 | `STREAMFLOW_READ_ONLY` | `true` blocks every write. Useful for a reporting-only agent. |
 
-Limits are checked before the preview, so a blocked call never reaches signing. `get_wallet` shows the active limits. For mainnet, setting at least `STREAMFLOW_MAX_AMOUNT` and `STREAMFLOW_ALLOWED_MINTS` is recommended, and keep your MCP client's per-tool approval prompt on.
+Limits are checked before the preview and again right before signing, so a blocked call never reaches signing. `get_wallet` shows the active limits. For mainnet, setting at least `STREAMFLOW_MAX_AMOUNT`, `STREAMFLOW_MAX_DAILY` and `STREAMFLOW_ALLOWED_MINTS` is recommended, and keep your MCP client's per-tool approval prompt on.
+
+The daily cap is tracked in `spend-ledger.json` in the data directory. The amount is recorded before the transaction is sent, so parallel calls cannot both slip under the cap. If a send fails in simulation it is refunded; any other failure keeps counting, because the transaction may have landed.
+
+**Limits only hold if the agent cannot edit them.** If your agent also has shell or file access (Claude Code, Cursor), it could in principle change the MCP config or the ledger. For real funds, deny the agent write access to your MCP config and the data directory, or run the server for an agent that has no shell access.
 
 The on-chain programs are Streamflow's own audited programs. This server is a client for them and is **not affiliated with Streamflow**. On mainnet, Streamflow's normal protocol fees apply.
 
@@ -102,6 +107,7 @@ npm install && npm run build
 | `STREAMFLOW_RPC_URL` | public RPC | Use a dedicated RPC (Helius, Triton, etc.) for anything serious |
 | `STREAMFLOW_DATA_DIR` | `~/.streamflow-mcp` | Where airdrop proofs are saved |
 | `STREAMFLOW_MAX_AMOUNT` | unset | Max tokens per tool call (see [Spending limits](#spending-limits)) |
+| `STREAMFLOW_MAX_DAILY` | unset | Max tokens per mint in a rolling 24 hours |
 | `STREAMFLOW_ALLOWED_RECIPIENTS` | unset | Wallet allowlist |
 | `STREAMFLOW_ALLOWED_MINTS` | unset | Token mint allowlist |
 | `STREAMFLOW_READ_ONLY` | unset | `true` disables all writes |

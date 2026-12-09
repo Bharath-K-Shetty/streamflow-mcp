@@ -1,6 +1,6 @@
 {
   "name": "streamflow-mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "MCP server that lets AI agents create and manage Streamflow vesting, token locks and airdrops on Solana.",
   "main": "dist/index.js",
   "scripts": {

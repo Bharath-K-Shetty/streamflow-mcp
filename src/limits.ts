@@ -1,3 +1,6 @@
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { randomUUID } from "node:crypto";
 import BN from "bn.js";
 import { PublicKey } from "@solana/web3.js";
 import { fromRaw } from "./units.js";
@@ -13,16 +16,28 @@ export interface Limits {
   maxAmount?: string;
   allowedRecipients?: Set<string>;
   allowedMints?: Set<string>;
+  /** Max tokens of any one mint sent in a rolling 24 hours, across all calls. Stops many small calls adding up. */
+  maxDaily?: string;
+  /** Where sends are recorded for the daily cap. */
+  ledgerPath?: string;
 }
 
-export function parseLimits(env: NodeJS.ProcessEnv): Limits {
-  const maxAmount = env.STREAMFLOW_MAX_AMOUNT?.trim() || undefined;
-  if (maxAmount && !/^\d+(\.\d+)?$/.test(maxAmount)) {
-    throw new Error(`STREAMFLOW_MAX_AMOUNT must be a plain number like 10000 or 2.5, got "${maxAmount}".`);
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function parseAmountEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const value = env[name]?.trim() || undefined;
+  if (value && !/^\d+(\.\d+)?$/.test(value)) {
+    throw new Error(`${name} must be a plain number like 10000 or 2.5, got "${value}".`);
   }
+  return value;
+}
+
+export function parseLimits(env: NodeJS.ProcessEnv, ledgerPath?: string): Limits {
   return {
     readOnly: env.STREAMFLOW_READ_ONLY === "true",
-    maxAmount,
+    maxAmount: parseAmountEnv(env, "STREAMFLOW_MAX_AMOUNT"),
+    maxDaily: parseAmountEnv(env, "STREAMFLOW_MAX_DAILY"),
+    ledgerPath,
     allowedRecipients: parseAddressList(env.STREAMFLOW_ALLOWED_RECIPIENTS, "STREAMFLOW_ALLOWED_RECIPIENTS"),
     allowedMints: parseAddressList(env.STREAMFLOW_ALLOWED_MINTS, "STREAMFLOW_ALLOWED_MINTS"),
   };
@@ -75,6 +90,7 @@ export function enforceLimits(limits: Limits, check: LimitCheck): void {
       );
     }
   }
+  checkDaily(limits, check);
 }
 
 /** Converts the human max to raw units, rounding extra decimals down so the cap is never loosened. */
@@ -83,10 +99,80 @@ function maxRaw(max: string, decimals: number): BN {
   return new BN(whole + frac.slice(0, decimals).padEnd(decimals, "0"));
 }
 
+interface LedgerEntry {
+  id: string;
+  ts: number;
+  mint: string;
+  raw: string;
+  action: string;
+}
+
+function readLedger(path: string): LedgerEntry[] {
+  try {
+    const entries = JSON.parse(readFileSync(path, "utf8")) as LedgerEntry[];
+    return Array.isArray(entries) ? entries : [];
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
+    // A corrupted ledger must not silently reset the cap to zero spent.
+    throw new Error(`Could not read the spend ledger at ${path}; refusing to send. (${(err as Error).message})`);
+  }
+}
+
+function writeLedger(path: string, entries: LedgerEntry[]): void {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(entries, null, 2));
+  renameSync(tmp, path);
+}
+
+function spentToday(entries: LedgerEntry[], mint: string, now: number): BN {
+  return entries.filter((e) => e.mint === mint && now - e.ts < DAY_MS).reduce((sum, e) => sum.add(new BN(e.raw)), new BN(0));
+}
+
+function checkDaily(limits: Limits, check: LimitCheck): void {
+  if (!limits.maxDaily || !limits.ledgerPath || !check.mint || !check.totalRaw || check.decimals === undefined) return;
+  const spent = spentToday(readLedger(limits.ledgerPath), check.mint, Date.now());
+  const cap = maxRaw(limits.maxDaily, check.decimals);
+  if (spent.add(check.totalRaw).gt(cap)) {
+    const left = cap.gt(spent) ? cap.sub(spent) : new BN(0);
+    throw new Error(
+      `Blocked: this call moves ${fromRaw(check.totalRaw, check.decimals)} tokens, but ${fromRaw(spent, check.decimals)} of this mint were already sent in the last 24 hours. ` +
+        `STREAMFLOW_MAX_DAILY=${limits.maxDaily} leaves ${fromRaw(left, check.decimals)}.`,
+    );
+  }
+}
+
+/**
+ * Runs a send under the limits. Re-checks everything right before signing and records the amount
+ * in the ledger first, so parallel calls cannot both slip under the daily cap. Only sends that were
+ * clearly rejected before reaching the chain (failed simulation) are removed again; any other error
+ * keeps the entry, because the transaction may have landed. Over-counting is the safe side.
+ */
+export async function withSpend<T>(limits: Limits, check: LimitCheck, send: () => Promise<T>): Promise<T> {
+  enforceLimits(limits, check);
+  if (!limits.maxDaily || !limits.ledgerPath || !check.mint || !check.totalRaw) return send();
+  const path = limits.ledgerPath;
+  const now = Date.now();
+  const entry: LedgerEntry = { id: randomUUID(), ts: now, mint: check.mint, raw: check.totalRaw.toString(), action: check.action };
+  writeLedger(path, [...readLedger(path).filter((e) => now - e.ts < DAY_MS), entry]);
+  try {
+    return await send();
+  } catch (err) {
+    if (rejectedBeforeSend(err)) writeLedger(path, readLedger(path).filter((e) => e.id !== entry.id));
+    throw err;
+  }
+}
+
+function rejectedBeforeSend(err: unknown): boolean {
+  const e = err as { message?: string; contractErrorCode?: string };
+  return /simulation failed/i.test(e?.message ?? "") || Boolean(e?.contractErrorCode);
+}
+
 export function describeLimits(limits: Limits) {
   return {
     read_only: limits.readOnly,
     max_amount_per_call: limits.maxAmount ?? null,
+    max_per_mint_per_24h: limits.maxDaily ?? null,
     allowed_recipients: limits.allowedRecipients ? [...limits.allowedRecipients] : null,
     allowed_mints: limits.allowedMints ? [...limits.allowedMints] : null,
   };
