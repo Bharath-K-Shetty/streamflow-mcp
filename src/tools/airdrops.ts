@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import BN from "bn.js";
 import { z } from "zod";
@@ -173,6 +173,42 @@ export function registerAirdropTools(server: McpServer, chain: Chain): void {
           explorer: explorerAddress(chain.config, result.metadataId),
         });
       });
+    }),
+  );
+
+  server.registerTool(
+    "list_airdrops",
+    {
+      title: "List airdrops",
+      description:
+        "List airdrops created by a wallet (defaults to this wallet), with totals and claim progress. Also says whether this machine has the claim proofs for each.",
+      inputSchema: {
+        admin: z.string().optional().describe("Creator wallet. Defaults to the server's wallet."),
+        mint: z.string().optional().describe("Only airdrops of this token."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    safe(async (args) => {
+      const admin = args.admin ?? loadSigner(chain.config).publicKey.toBase58();
+      parseAddress(admin, "Admin");
+      if (args.mint) parseAddress(args.mint, "Mint");
+      const found = await chain.distributor.searchDistributors({ admin, ...(args.mint ? { mint: args.mint } : {}) });
+      const out = [];
+      for (const { publicKey, account: d } of found.slice(0, 50)) {
+        const id = publicKey.toBase58();
+        const decimals = await mintDecimals(chain.connection, d.mint.toBase58());
+        out.push({
+          id,
+          mint: d.mint.toBase58(),
+          total: fromRaw(d.maxTotalClaim, decimals),
+          claimed: fromRaw(d.totalAmountClaimed, decimals),
+          recipients_claimed: `${d.numNodesClaimed.toString()} of ${d.maxNumNodes.toString()}`,
+          clawback_after: isoTime(d.clawbackStartTs.toNumber()),
+          clawed_back: d.clawedBack,
+          proofs_on_this_machine: existsSync(recordPath(chain.config.dataDir, id)),
+        });
+      }
+      return json({ admin, cluster: chain.config.cluster, count: found.length, shown: out.length, airdrops: out });
     }),
   );
 

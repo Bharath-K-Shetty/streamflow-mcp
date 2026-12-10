@@ -61,6 +61,14 @@ r = await call("stake", { stake_pool: pool, amount: "100", lock: "1 min", confir
 check("stake sends", r.data.status === "staked", r.text);
 const entry = r.data.stake_entry;
 
+// A second pool with an unstake waiting period, staked now so both locks end together.
+r = await call("create_stake_pool", { mint, min_lock: "0", max_lock: "10 min", unstake_waiting_period: "20s", confirm: true });
+check("create_stake_pool with a waiting period", r.data.status === "created" && r.data.unstake_waiting_period === "20 s", r.text);
+const coolPool = r.data.stake_pool;
+r = await call("stake", { stake_pool: coolPool, amount: "10", lock: "1 min", confirm: true });
+check("stake into the waiting-period pool", r.data.status === "staked", r.text);
+const coolEntry = r.data.stake_entry;
+
 r = await call("unstake", { stake_entry: entry, confirm: true });
 check("unstake is refused while locked", r.error && r.text.includes("Still locked"), r.text);
 
@@ -81,6 +89,15 @@ check("claim_staking_rewards claims", r.data.status === "claimed", r.text);
 
 r = await call("unstake", { stake_entry: entry, confirm: true });
 check("unstake returns the tokens", r.data.status === "unstaked", r.text);
+
+r = await call("unstake", { stake_entry: coolEntry, confirm: true });
+check("waiting-period pool: first unstake requests it", r.data.status === "unstake_requested", r.text);
+r = await call("unstake", { stake_entry: coolEntry, confirm: true });
+check("waiting-period pool: unstaking again too early is refused", r.error && r.text.includes("waiting period ends"), r.text);
+console.log("      waiting 25s for the unstake waiting period...");
+await sleep(25_000);
+r = await call("unstake", { stake_entry: coolEntry, confirm: true });
+check("waiting-period pool: unstake completes after the wait", r.data.status === "unstaked", r.text);
 
 await client.close();
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");

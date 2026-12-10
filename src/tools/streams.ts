@@ -38,6 +38,18 @@ export function unlockedNow(s: Stream, now = Math.floor(Date.now() / 1000)): BN 
   return s.unlocked(now);
 }
 
+/** Streamflow's protocol fee rate for this wallet, read from the on-chain fee config. */
+export async function feeRate(chain: Chain, kind: "stream" | "lock"): Promise<string> {
+  try {
+    const self = selfAddress(chain);
+    const fees = (self ? await chain.streams.getFees({ address: self }) : null) ?? (await chain.streams.getDefaultFees());
+    const pct = (kind === "lock" ? fees.streamflowLockFee : fees.streamflowFee) + fees.partnerFee;
+    return `${pct}% of the amount (Streamflow protocol fee)`;
+  } catch {
+    return "could not be read right now";
+  }
+}
+
 function summarizeStream(id: string, s: Stream, decimals: number, chain: Chain) {
   const now = Math.floor(Date.now() / 1000);
   const unlocked = unlockedNow(s, now);
@@ -133,6 +145,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         schedule: describeSchedule(schedule, decimals),
         cancelable_by_sender: args.cancelable_by_sender,
         transferable_by_recipient: args.transferable_by_recipient,
+        streamflow_fee: await feeRate(chain, "stream"),
       };
       if (!args.confirm) return preview(summary);
       return withSpend(chain.config.limits, { action: "create_vesting", mint: args.mint, recipients: [args.recipient], totalRaw: total, decimals, self: selfAddress(chain) }, async () => {
@@ -201,6 +214,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         total_amount: fromRaw(grand, decimals),
         schedule_for_first_recipient: describeSchedule(rows[0].schedule, decimals),
         cancelable_by_sender: args.cancelable_by_sender,
+        streamflow_fee: await feeRate(chain, "stream"),
       };
       if (!args.confirm) return preview(summary);
       return withSpend(chain.config.limits, { action: "create_vesting_batch", mint: args.mint, recipients: rows.map((r) => r.recipient), totalRaw: grand, decimals, self: selfAddress(chain) }, async () => {
@@ -277,6 +291,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
         recipient,
         unlocks_at: isoTime(unlockTs),
         note: "A lock cannot be canceled or transferred by anyone once created.",
+        streamflow_fee: await feeRate(chain, "lock"),
       };
       if (!args.confirm) return preview(summary);
       return withSpend(chain.config.limits, { action: "create_token_lock", mint: args.mint, recipients: [recipient], totalRaw: total, decimals, self: selfAddress(chain) }, async () => {

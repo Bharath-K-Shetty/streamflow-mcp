@@ -40,7 +40,7 @@ const payee = await connect(".devnet/recipient.json");
 const base = { recipient, mint, rate: "600", rate_period: "10 min", release_every: "10s", name: "e2e payroll" };
 
 let r = await sender("create_payment_stream", { ...base, deposit: "100" });
-check("create_payment_stream previews with funded_until", r.data.status === "preview" && !!r.data.funded_until, r.text);
+check("create_payment_stream previews with funded_until and fee", r.data.status === "preview" && !!r.data.funded_until && /%/.test(r.data.streamflow_fee), r.text);
 r = await sender("create_payment_stream", { ...base, deposit: "100", confirm: true });
 check("create_payment_stream creates", r.data.status === "created", r.text);
 const id = r.data.stream_id;
@@ -70,6 +70,9 @@ check(`local available (${shown}) matches the contract (${withdrawn} withdrawn) 
 
 r = await sender("topup_stream", { id: "11111111111111111111111111111111", amount: "1" });
 check("topup of a missing stream errors cleanly", r.error, r.text);
+
+r = await sender("list_airdrops", {});
+check("list_airdrops finds airdrops this wallet created", r.data.count > 0 && Array.isArray(r.data.airdrops), r.text);
 
 console.log(failed ? `\n${failed} FAILED` : "\nALL PASSED");
 process.exit(failed ? 1 : 0);

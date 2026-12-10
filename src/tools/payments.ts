@@ -6,6 +6,7 @@ import { explorerTx, loadSigner } from "../config.js";
 import { enforceLimits, withSpend } from "../limits.js";
 import { fromRaw, isoTime, parseDuration, resolveStart, toRaw } from "../units.js";
 import { confirmField, json, preview, safe } from "./common.js";
+import { feeRate } from "./streams.js";
 
 const MAX_NAME_BYTES = 64;
 
@@ -74,6 +75,7 @@ export function registerPaymentTools(server: McpServer, chain: Chain): void {
         funded_until: isoTime(runsOutAt(startTs, deposit, perStep, stepSec)),
         cancelable_by_sender: args.cancelable_by_sender,
         rate_can_change: args.allow_rate_change,
+        streamflow_fee: await feeRate(chain, "stream"),
         note: effective.eq(rateRaw) ? undefined : "Rate rounded down slightly so it divides evenly into release steps.",
       };
       if (!args.confirm) return preview(summary);

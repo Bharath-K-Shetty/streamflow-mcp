@@ -97,6 +97,10 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
           .default(1)
           .describe("Reward multiplier for the longest lock. 1 means every lock earns the same rate; 2 means the max lock earns double."),
         anyone_can_add_rewards: z.boolean().default(false).describe("If true, anyone can attach a reward pool. Usually leave false."),
+        unstake_waiting_period: z
+          .string()
+          .optional()
+          .describe('Optional cooldown: stakers must request an unstake and wait this long, e.g. "7 days". Omit for instant unstake after the lock.'),
         confirm: confirmField,
       },
     },
@@ -108,6 +112,7 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
       if (maxLock < minLock) throw new Error("max_lock must be at least min_lock.");
       if (maxLock === 0) throw new Error("max_lock must be longer than 0.");
       const maxWeight = new BN(Math.round(args.max_multiplier * 1e9));
+      const waitSec = args.unstake_waiting_period ? parseDuration(args.unstake_waiting_period) : 0;
       enforceLimits(chain.config.limits, { action: "create_stake_pool", mint: args.mint });
 
       const creator = selfAddress(chain);
@@ -123,6 +128,7 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
         lock_range: `${durationText(minLock)} to ${durationText(maxLock)}`,
         multiplier: args.max_multiplier === 1 ? "same rate for every lock" : `1x at ${durationText(minLock)}, up to ${args.max_multiplier}x at ${durationText(maxLock)}`,
         anyone_can_add_rewards: args.anyone_can_add_rewards,
+        unstake_waiting_period: waitSec ? durationText(waitSec) : "none",
         next_step: "After creating, add a reward pool (add_reward_pool) and fund it (fund_reward_pool), or stakers earn nothing.",
       };
       if (!args.confirm) return preview(summary);
@@ -136,6 +142,7 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
           maxDuration: new BN(maxLock),
           maxWeight,
           permissionless: args.anyone_can_add_rewards,
+          unstakePeriod: waitSec ? new BN(waitSec) : null,
           tokenProgramId,
         },
         { invoker },
@@ -410,7 +417,7 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
         lock_range: `${durationText(pool.minDuration.toNumber())} to ${durationText(pool.maxDuration.toNumber())}`,
         max_multiplier: multiplierText(pool.maxWeight),
         total_staked: fromRaw(pool.totalStake, stake.decimals),
-        unstake_waiting_period: pool.unstakePeriod.isZero() ? null : durationText(pool.unstakePeriod.toNumber()),
+        unstake_waiting_period: pool.unstakePeriod.isZero() ? "none" : durationText(pool.unstakePeriod.toNumber()),
         anyone_can_add_rewards: pool.permissionless,
         reward_pools: rewards,
         explorer: explorerAddress(chain.config, args.id),
@@ -497,7 +504,8 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
     {
       title: "Unstake tokens",
       description:
-        "Unstake a stake whose lock has ended: claims its rewards, returns the staked tokens and closes the stake. Previews by default; pass confirm: true to send.",
+        "Unstake a stake whose lock has ended: claims its rewards, returns the staked tokens and closes the stake. " +
+        "If the pool has an unstake waiting period, the first call requests the unstake and a second call after the wait completes it. Previews by default; pass confirm: true to send.",
       inputSchema: { stake_entry: z.string().describe("Stake entry address (from stake or list_stakes)."), confirm: confirmField },
     },
     safe(async (args) => {
@@ -507,8 +515,28 @@ export function registerStakingTools(server: McpServer, chain: Chain): void {
       const unlockTs = entry.createdTs.add(entry.duration).toNumber();
       const now = Math.floor(Date.now() / 1000);
       if (now < unlockTs) throw new Error(`Still locked until ${isoTime(unlockTs)}.`);
-      if (!info.pool.unstakePeriod.isZero()) {
-        throw new Error("This pool requires an unstake request and a waiting period first, which this server does not support yet. Use the Streamflow app.");
+      const waitSec = info.pool.unstakePeriod.toNumber();
+      if (waitSec > 0 && entry.unstakeTs.isZero()) {
+        // Pools with a cooldown need two steps: request now, unstake after the waiting period.
+        const summary = {
+          action: "request_unstake",
+          cluster: chain.config.cluster,
+          stake_entry: args.stake_entry,
+          waiting_period: durationText(waitSec),
+          next_step: `This pool has an unstake waiting period. This call starts it; run unstake again after about ${isoTime(now + waitSec)} to get the tokens back.`,
+        };
+        if (!args.confirm) return preview(summary);
+        const invoker = loadSigner(chain.config);
+        const ix = await chain.staking.programs.stakePoolProgram.methods
+          .requestUnstake()
+          .accountsPartial({ stakePool: entry.stakePool, stakeEntry: new PublicKey(args.stake_entry), authority: invoker.publicKey })
+          .instruction();
+        const { signature } = await chain.staking.execute([ix], { invoker });
+        return json({ status: "unstake_requested", ...summary, transaction: explorerTx(chain.config, signature) });
+      }
+      if (waitSec > 0) {
+        const readyAt = entry.unstakeTs.toNumber() + waitSec;
+        if (now < readyAt) throw new Error(`Unstake already requested. The waiting period ends at ${isoTime(readyAt)}.`);
       }
       const summary = {
         action: "unstake",

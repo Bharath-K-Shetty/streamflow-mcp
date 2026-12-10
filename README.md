@@ -26,22 +26,25 @@ Existing tools such as Vestream's MCP *read* vesting data. This one *acts*: it b
 | `cancel_stream` | Cancel a contract: unlocked tokens go to the recipient, the rest back to the sender |
 | `transfer_stream` | Move a contract to a new recipient |
 | `create_airdrop` | Airdrop to thousands of wallets, with an optional part that vests over time |
+| `list_airdrops` | Airdrops a wallet created, with claim progress |
 | `get_airdrop` | Airdrop totals, claims and timing |
 | `claim_airdrop` | Claim your share |
 | `clawback_airdrop` | Return unclaimed tokens to the creator after the clawback date |
 | **Staking** | |
-| `create_stake_pool` | Staking pool for a token: lock range and an optional multiplier for longer locks |
+| `create_stake_pool` | Staking pool for a token: lock range, an optional multiplier for longer locks, and an optional unstake waiting period |
 | `add_reward_pool` | Rewards for stakers: a rate per staked token per period, in any token |
 | `fund_reward_pool` | Deposit reward tokens (shows Streamflow's fee first) |
 | `stake` | Stake for a lock period; reward tracking is set up in the same transaction |
 | `list_stakes` | A wallet's stakes: amount, unlock time, multiplier, claimable rewards |
 | `get_stake_pool` / `find_stake_pools` | Pool settings, total staked, reward pools and what's left in them |
 | `claim_staking_rewards` | Claim earned rewards from every reward pool |
-| `unstake` | After the lock ends: claim rewards, return the tokens, close the stake |
+| `unstake` | After the lock ends: claim rewards, return the tokens, close the stake. Handles pools with an unstake waiting period (request first, then unstake). |
 | **Payment streams** | |
 | `create_payment_stream` | Payroll-style: pay a rate (e.g. 5,000 a month) for as long as it's funded |
 | `topup_stream` | Add funds so it keeps paying |
 | `update_stream_rate` | Change the rate (sender only) |
+
+Create previews show Streamflow's protocol fee rate, read from its on-chain fee config.
 
 Amounts are in whole tokens (`"2.5"`), durations in plain English (`"12 months"`, `"90 days"`), and times are `"now"`, an ISO date, or unix seconds.
 
@@ -161,7 +164,7 @@ npm run e2e:payments  # payment stream create, top-up, rate change and withdraw 
 ## Not yet supported
 
 - Price-based (aligned) vesting and airdrops
-- Staking pools with an unstake waiting period, and dynamic (governance) reward pools
+- Dynamic (governance) reward pools
 - Airdrops with KYC
 - Launchpad
 
