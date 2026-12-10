@@ -26,9 +26,21 @@ function describeSchedule(s: StreamflowSchedule, decimals: number) {
   };
 }
 
+/**
+ * Unlocked amount, matching the contract. The SDK's formula counts from the last rate change even
+ * when that change happened before the cliff, which over-reports for payment streams whose rate was
+ * changed before they started. The contract counts from the later of the two.
+ */
+export function unlockedNow(s: Stream, now = Math.floor(Date.now() / 1000)): BN {
+  if (s.lastRateChangeTime > 0 && s.lastRateChangeTime < s.cliff) {
+    return Object.assign(Object.create(Object.getPrototypeOf(s)), s, { lastRateChangeTime: 0 }).unlocked(now);
+  }
+  return s.unlocked(now);
+}
+
 function summarizeStream(id: string, s: Stream, decimals: number, chain: Chain) {
   const now = Math.floor(Date.now() / 1000);
-  const unlocked = s.unlocked(now);
+  const unlocked = unlockedNow(s, now);
   const available = BN.max(unlocked.sub(s.withdrawnAmount), new BN(0));
   return {
     id,
@@ -352,7 +364,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
     safe(async (args) => {
       const stream = await chain.streams.getOne({ id: args.id });
       const decimals = await mintDecimals(chain.connection, stream.mint);
-      const available = BN.max(stream.unlocked(Math.floor(Date.now() / 1000)).sub(stream.withdrawnAmount), new BN(0));
+      const available = BN.max(unlockedNow(stream).sub(stream.withdrawnAmount), new BN(0));
       const amount = args.amount ? toRaw(args.amount, decimals) : available;
       if (amount.isZero()) throw new Error("Nothing is available to withdraw yet.");
       if (amount.gt(available)) throw new Error(`Only ${fromRaw(available, decimals)} is available to withdraw right now.`);
@@ -360,7 +372,8 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
       const summary = { action: "withdraw_stream", cluster: chain.config.cluster, id: args.id, amount: fromRaw(amount, decimals), to: stream.recipient };
       if (!args.confirm) return preview(summary);
       const invoker = loadSigner(chain.config);
-      const result = await chain.streams.withdraw({ id: args.id, amount }, { invoker });
+      // Without an explicit amount, let the contract withdraw exactly what it considers available.
+      const result = await chain.streams.withdraw(args.amount ? { id: args.id, amount } : { id: args.id }, { invoker });
       return json({ status: "withdrawn", ...summary, transaction: explorerTx(chain.config, result.txId) });
     }),
   );
@@ -376,7 +389,7 @@ export function registerStreamTools(server: McpServer, chain: Chain): void {
     safe(async (args) => {
       const stream = await chain.streams.getOne({ id: args.id });
       const decimals = await mintDecimals(chain.connection, stream.mint);
-      const unlocked = stream.unlocked(Math.floor(Date.now() / 1000));
+      const unlocked = unlockedNow(stream);
       const toRecipient = BN.max(unlocked.sub(stream.withdrawnAmount), new BN(0));
       const toSender = BN.max(stream.depositedAmount.sub(unlocked), new BN(0));
       enforceLimits(chain.config.limits, { action: "cancel_stream" });

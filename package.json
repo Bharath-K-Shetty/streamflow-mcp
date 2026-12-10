@@ -1,7 +1,7 @@
 {
   "name": "streamflow-mcp",
-  "version": "0.1.2",
-  "description": "MCP server that lets AI agents create and manage Streamflow vesting, token locks and airdrops on Solana.",
+  "version": "0.2.0",
+  "description": "MCP server that lets AI agents create and manage Streamflow vesting, locks, airdrops, staking and payment streams on Solana.",
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc",
@@ -9,7 +9,9 @@
     "test": "node --import tsx --test test/*.test.ts",
     "e2e": "tsx scripts/devnet-e2e.ts",
     "prepublishOnly": "npm run build && npm test",
-    "e2e:limits": "tsx scripts/limits-e2e.ts"
+    "e2e:limits": "tsx scripts/limits-e2e.ts",
+    "e2e:staking": "tsx scripts/staking-e2e.ts",
+    "e2e:payments": "tsx scripts/payments-e2e.ts"
   },
   "keywords": [
     "mcp",
@@ -18,7 +20,9 @@
     "vesting",
     "airdrop",
     "token-lock",
-    "ai-agents"
+    "ai-agents",
+    "staking",
+    "payroll"
   ],
   "author": "Bharath Kumar Shetty (https://biks.dev)",
   "license": "MIT",

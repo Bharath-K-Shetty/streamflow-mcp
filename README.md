@@ -1,6 +1,6 @@
 # streamflow-mcp
 
-An MCP server that lets AI agents (Claude, Cursor, any MCP client) **create and manage** [Streamflow](https://streamflow.finance) vesting contracts, token locks and airdrops on Solana.
+An MCP server that lets AI agents (Claude, Cursor, any MCP client) **create and manage** [Streamflow](https://streamflow.finance) vesting contracts, token locks, airdrops, staking pools and payment streams on Solana.
 
 ![Claude Code creating a Streamflow vesting contract on devnet with streamflow-mcp](assets/demo.gif)
 
@@ -29,6 +29,19 @@ Existing tools such as Vestream's MCP *read* vesting data. This one *acts*: it b
 | `get_airdrop` | Airdrop totals, claims and timing |
 | `claim_airdrop` | Claim your share |
 | `clawback_airdrop` | Return unclaimed tokens to the creator after the clawback date |
+| **Staking** | |
+| `create_stake_pool` | Staking pool for a token: lock range and an optional multiplier for longer locks |
+| `add_reward_pool` | Rewards for stakers: a rate per staked token per period, in any token |
+| `fund_reward_pool` | Deposit reward tokens (shows Streamflow's fee first) |
+| `stake` | Stake for a lock period; reward tracking is set up in the same transaction |
+| `list_stakes` | A wallet's stakes: amount, unlock time, multiplier, claimable rewards |
+| `get_stake_pool` / `find_stake_pools` | Pool settings, total staked, reward pools and what's left in them |
+| `claim_staking_rewards` | Claim earned rewards from every reward pool |
+| `unstake` | After the lock ends: claim rewards, return the tokens, close the stake |
+| **Payment streams** | |
+| `create_payment_stream` | Payroll-style: pay a rate (e.g. 5,000 a month) for as long as it's funded |
+| `topup_stream` | Add funds so it keeps paying |
+| `update_stream_rate` | Change the rate (sender only) |
 
 Amounts are in whole tokens (`"2.5"`), durations in plain English (`"12 months"`, `"90 days"`), and times are `"now"`, an ISO date, or unix seconds.
 
@@ -139,16 +152,18 @@ CSV format: `wallet,amount[,locked_amount]` in whole tokens, header optional.
 npm test              # unit tests: amounts, durations, schedules, Merkle proofs, config guards, limits
 npm run e2e           # full run on devnet through the real MCP server
 npm run e2e:limits    # devnet check that limits block calls even with confirm: true
+npm run e2e:staking   # pool, rewards, stake, claim and unstake on devnet
+npm run e2e:payments  # payment stream create, top-up, rate change and withdraw on devnet
 ```
 
 `npm run e2e` starts the server twice over stdio, once as a sender and once as a recipient, and runs every tool on devnet. It covers vesting create, preview, list, withdraw and transfer; batch create and cancel; a token lock and a refused cancel; and an airdrop with two real on-chain claims using locally built proofs. It needs `.devnet/sender.json`, `.devnet/recipient.json` (funded with devnet SOL) and `.devnet/mint.txt` (a mint the sender holds).
 
 ## Not yet supported
 
-- Staking pools (`@streamflow/staking`)
 - Price-based (aligned) vesting and airdrops
-- Top-up and rate updates
+- Staking pools with an unstake waiting period, and dynamic (governance) reward pools
 - Airdrops with KYC
+- Launchpad
 
 PRs welcome.
 
